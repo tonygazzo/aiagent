@@ -49,30 +49,44 @@ All paths you provide should be relative to the working directory. You do not ne
         types.Content(role="user", parts=[types.Part(text=user_prompt)]),
     ]
 
-    response = client.models.generate_content(
-        model=model_name,
-        contents=messages,
-        config=types.GenerateContentConfig(
-            tools=[available_functions], system_instruction=system_prompt
-        ),
-    )
+    counter = 0
+    while True:
+        counter += 1
+        response = client.models.generate_content(
+            model=model_name,
+            contents=messages,
+            config=types.GenerateContentConfig(
+                tools=[available_functions], system_instruction=system_prompt
+            ),
+        )
 
-    if len(response.function_calls) > 0:
-        for fc in response.function_calls:
-            print(f"Calling function: {fc.name}({fc.args})")
-            result = call_function(fc)
-            try:
-                r = result.parts[0].function_response.response
-            except Exception as e:
-                raise e
+        for rc in response.candidates:
+            messages.append(rc.content)
+
+        if response.function_calls != None and len(response.function_calls) > 0:
+            for fc in response.function_calls:
+                print(f"Calling function: {fc.name}({fc.args})")
+                result = call_function(fc)
+                try:
+                    r = result.parts[0].function_response.response
+                    if verbose:
+                        print(f"-> {r}")
+                    next_prompt = f"Here's the result of {fc.name}: {r}"
+                    messages.append(
+                        types.Content(role="user", parts=[types.Part(text=next_prompt)])
+                    )
+                except Exception as e:
+                    raise e
+                    break
+        else:
+            print(response.text)
             if verbose:
-                print(f"-> {result.parts[0].function_response.response}")
-    else:
-        print(response.text)
-        if verbose:
-            print(f"User prompt: {user_prompt}")
-            print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
-            print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+                print(f"User prompt: {user_prompt}")
+                print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
+                print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+            break
+        if counter > 20:
+            break
 
 
 def call_function(function_call_part, verbose=False):
